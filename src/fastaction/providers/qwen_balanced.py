@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastaction.domain.errors import ProviderError
@@ -58,14 +59,16 @@ class QwenBalancedProvider(LLMProvider):
                 raise ProviderError("DASHSCOPE_API_KEY is not configured")
             if is_qwen_free_quota_expired():
                 raise ProviderError(
-                    "Qwen free quota expired; update ALIYUN_BAILIAN_FREE_QUOTA_EXPIRES_AT "
-                    "or disable free-quota routing"
+                    "Qwen free quota expired under ALIYUN_BAILIAN_FREE_QUOTA_EXPIRES_AT"
                 )
 
             runtime_base_url = self.config.base_url or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            endpoint = urlsplit(runtime_base_url)
+            if endpoint.scheme != "https" or endpoint.hostname != "dashscope.aliyuncs.com":
+                raise ProviderError("Qwen free quota is verified only for Beijing DashScope")
             candidates = select_qwen_candidates(_preferred_model(self.config.model, self.config.extra))
             if not candidates:
-                raise ProviderError("No enabled Qwen model with local remaining quota")
+                raise ProviderError("No enabled Qwen model with verified, protected free quota")
 
             provider_messages = [{"role": item.role, "content": item.content} for item in messages]
             for row in candidates:

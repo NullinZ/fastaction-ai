@@ -433,6 +433,24 @@ Provider integrations are plugins. The core registry supports OpenAI-compatible 
 
 Provider 是插件。核心注册表支持 OpenAI-compatible 协议，并提供 OpenAI、Anthropic、Qwen、Doubao、Mimo、DeepSeek 等接入适配。
 
+For `qwen-balanced-service`, point `FASTACTION_QWEN_FREE_QUOTA_FILE` to a private JSON snapshot from the Beijing Bailian account that owns the inference API key. The pool requires positive official quota, a future expiry, and Bailian's Free Quota Only switch enabled for each candidate.
+
+`qwen-balanced-service` 从 `FASTACTION_QWEN_FREE_QUOTA_FILE` 读取推理密钥所属北京百炼账号的私有额度快照。每个候选须有官方正余额、有效的到期时间，并已开启「免费额度用完即停」。例如：
+
+```json
+{
+  "region": "cn-beijing",
+  "models": {
+    "qwen4-max": {
+      "state": "available",
+      "remaining_tokens": 1000000,
+      "expires_at": "2027-02-14T00:00:00+08:00",
+      "free_tier_only": true
+    }
+  }
+}
+```
+
 Model-pool status is addressed by registered provider ID, not by a hard-coded vendor path:
 
 ```text

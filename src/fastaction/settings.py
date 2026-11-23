@@ -38,6 +38,7 @@ class FastActionSettings:
         "ALIYUN_BAILIAN_FREE_QUOTA_EXPIRES_AT",
         "",
     )
+    qwen_free_quota_file: str = os.getenv("FASTACTION_QWEN_FREE_QUOTA_FILE", "")
     qwen_timeout_seconds: int = _env_int("FASTACTION_QWEN_TIMEOUT_SECONDS", 60)
 
 

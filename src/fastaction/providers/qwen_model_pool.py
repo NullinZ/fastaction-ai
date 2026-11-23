@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastaction.settings import get_settings
 
-QWEN_FREE_QUOTA_MODEL_NAMES = ["qwen3.7-max", "qwen3.7-max-2026-05-20", "qwen3.7-plus", "qwen3.7-plus-2026-05-26", "qwen-plus", "qwen-plus-latest", "qwen-flash", "qwen-flash-latest", "qwen-turbo", "qwen-turbo-latest", "qwq-plus", "qwen-long", "qwen3-coder-plus", "qwen3-coder-flash", "deepseek-v4-flash", "deepseek-v3.2", "deepseek-r1", "deepseek-r1-distill-qwen-1.5b", "deepseek-r1-distill-qwen-7b", "deepseek-r1-distill-qwen-14b", "deepseek-r1-distill-qwen-32b", "deepseek-r1-distill-llama-8b", "deepseek-r1-distill-llama-70b", "kimi-k2.6", "kimi-k2.5", "Moonshot-Kimi-K2-Instruct", "glm-5.1", "glm-5", "MiniMax-M2.5", "MiniMax-M2.1"]
+QWEN_FREE_QUOTA_MODEL_NAMES = [
+    "qwen4-max",
+    "qwen3.8-flash",
+    "qwen3.8-max-0902",
+    "deepseek-v4.1-flash",
+    "deepseek-v4.1-flash-1017",
+    "kimi-k3.1-pro",
+]
 
 QWEN_SESSION_IDLE_MINUTES = 5
 QWEN_MODEL_PRIORITY = {model_name: index for index, model_name in enumerate(QWEN_FREE_QUOTA_MODEL_NAMES)}
@@ -104,14 +113,47 @@ def is_qwen_chat_routable_model(model_name: str) -> bool:
     return name.startswith(("qwen", "qwq", "deepseek", "kimi", "moonshot", "glm", "minimax", "mimo"))
 
 
+def _account_free_models() -> set[str]:
+    quota_file = get_settings().qwen_free_quota_file
+    if not quota_file:
+        return set()
+    try:
+        snapshot = json.loads(Path(quota_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(snapshot, dict) or snapshot.get("region") != "cn-beijing":
+        return set()
+    models = snapshot.get("models")
+    if not isinstance(models, dict):
+        return set()
+
+    now = datetime.now(UTC)
+    available = set()
+    for model, record in models.items():
+        if not isinstance(record, dict) or record.get("free_tier_only") is not True:
+            continue
+        remaining = record.get("remaining_tokens")
+        if record.get("state") != "available" or type(remaining) is not int or remaining <= 0:
+            continue
+        expires_at = record.get("expires_at")
+        if not isinstance(expires_at, str):
+            continue
+        expiration = parse_qwen_free_quota_expires_at(expires_at)
+        if expiration is not None and expiration.tzinfo is not None and now < expiration:
+            available.add(model)
+    return available
+
+
 def select_qwen_candidates(preferred_model: str | None = None) -> list[QwenModelUsage]:
     if is_qwen_free_quota_expired():
         return []
+    account_free_models = _account_free_models()
     active = [
         row
         for row in _MODEL_USAGE.values()
         if (
-            row.is_enabled
+            row.model_name in account_free_models
+            and row.is_enabled
             and not row.is_exhausted
             and is_qwen_chat_routable_model(row.model_name)
             and row.quota_tokens > row.used_tokens
