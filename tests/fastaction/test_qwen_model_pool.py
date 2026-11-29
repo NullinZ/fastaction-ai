@@ -17,7 +17,6 @@ def test_qwen_model_pool_includes_latest_bailian_free_quota_chat_models():
     assert models == {
         "qwen4-max",
         "qwen3.8-max-0902",
-        "qwen3.8-flash",
         "deepseek-v4.1-flash",
         "deepseek-v4.1-flash-1017",
         "kimi-k3.1-pro",
@@ -35,6 +34,7 @@ def test_models_without_current_bailian_free_quota_stay_out_of_pool():
     assert "qwen3-4b" not in models
     assert "qwen-plus" not in models
     assert "qwen3.7-max" not in models
+    assert "qwen3.8-flash" not in models
     assert "deepseek-r1-distill-qwen-1.5b" not in models
 
 
@@ -59,7 +59,7 @@ def test_pool_routes_only_with_unexpired_protected_account_quota(tmp_path, monke
         "region": "cn-beijing",
         "models": {
             "qwen4-max": protected,
-            "qwen3.8-flash": {**protected, "free_tier_only": False},
+            "kimi-k3.1-pro": {**protected, "free_tier_only": False},
             "qwen3.8-max-0902": {**protected, "expires_at": "2020-01-01T00:00:00Z"},
             "deepseek-v4.1-flash": {**protected, "remaining_tokens": 0},
             "deepseek-v4.1-flash-1017": {**protected, "expires_at": "2099-01-01"},

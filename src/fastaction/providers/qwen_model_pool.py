@@ -10,7 +10,6 @@ from fastaction.settings import get_settings
 
 QWEN_FREE_QUOTA_MODEL_NAMES = [
     "qwen4-max",
-    "qwen3.8-flash",
     "qwen3.8-max-0902",
     "deepseek-v4.1-flash",
     "deepseek-v4.1-flash-1017",
