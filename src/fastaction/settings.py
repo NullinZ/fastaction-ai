@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 
@@ -39,6 +39,16 @@ class FastActionSettings:
         "",
     )
     qwen_free_quota_file: str = os.getenv("FASTACTION_QWEN_FREE_QUOTA_FILE", "")
+    qwen_quota_url: str = field(default_factory=lambda: os.getenv("FASTACTION_QWEN_QUOTA_URL", ""))
+    qwen_quota_token: str = field(
+        default_factory=lambda: os.getenv("FASTACTION_QWEN_QUOTA_TOKEN", ""), repr=False,
+    )
+    qwen_quota_refresh_seconds: int = field(
+        default_factory=lambda: _env_int("FASTACTION_QWEN_QUOTA_REFRESH_SECONDS", 300),
+    )
+    qwen_quota_max_age_seconds: int = field(
+        default_factory=lambda: _env_int("FASTACTION_QWEN_QUOTA_MAX_AGE_SECONDS", 900),
+    )
     qwen_timeout_seconds: int = _env_int("FASTACTION_QWEN_TIMEOUT_SECONDS", 60)
 
 

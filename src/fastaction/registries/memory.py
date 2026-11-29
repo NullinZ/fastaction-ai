@@ -262,7 +262,7 @@ def default_provider_presets() -> list[ProviderConfig]:
             credentials={"mode": "server_secret", "secret_ref": "DASHSCOPE_API_KEY"},
             extra={
                 "service": "qwen_balanced_model_pool",
-                "quota_source": "local_estimate",
+                "quota_source": "aliyun_bailian",
                 "session_idle_minutes": 5,
             },
         ),

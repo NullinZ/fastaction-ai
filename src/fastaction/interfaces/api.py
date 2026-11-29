@@ -55,9 +55,10 @@ from fastaction.providers import (
     provider_presets,
     provider_secret_status,
 )
+from fastaction.providers.bailian_quota import bailian_quota_lifespan
 from fastaction.providers.qwen_model_pool import (
-    QWEN_FREE_QUOTA_MODEL_NAMES,
     qwen_free_quota_expires_at,
+    qwen_quota_observed_at,
     select_qwen_candidates,
     serialize_qwen_usage,
 )
@@ -79,7 +80,7 @@ from fastaction.schemas import (
 )
 from fastaction.schemas.instruction import CandidateSummary
 
-router = APIRouter(prefix="/fastaction", tags=["FastAction"])
+router = APIRouter(prefix="/fastaction", tags=["FastAction"], lifespan=bailian_quota_lifespan)
 planner = DeterministicPlanner()
 llm_planner = LLMPlanner(deterministic_planner=planner)
 ContextPolicyHook = Callable[[APIDefinition, IdentityDefinition | None, dict[str, Any]], bool | None]
@@ -423,7 +424,7 @@ async def test_provider_config(provider_id: str, payload: ProviderTestRequest):
 
 
 @router.get("/provider-configs/{provider_id}/model-pool")
-def get_provider_model_pool_status(provider_id: str):
+async def get_provider_model_pool_status(provider_id: str):
     config = _get_or_404(runtime.provider_configs, provider_id)
     return _provider_model_pool_status(config)
 
@@ -457,7 +458,9 @@ def _provider_model_pool_status(config: ProviderConfig):
         "service": service or "qwen_balanced_model_pool",
         "expires_at": expires_at.isoformat() if expires_at else None,
         "models": [serialize_qwen_usage(item) for item in candidates],
-        "model_count": len(QWEN_FREE_QUOTA_MODEL_NAMES),
+        "model_count": len(candidates),
+        "quota_source": "aliyun_bailian",
+        "quota_observed_at": qwen_quota_observed_at(),
         "inspectable": True,
     }
 

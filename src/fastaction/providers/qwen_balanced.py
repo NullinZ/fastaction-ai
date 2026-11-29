@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -18,7 +19,7 @@ from fastaction.settings import get_settings
 
 
 class QwenBalancedProvider(LLMProvider):
-    """Qwen model-pool provider with process-local quota estimates."""
+    """Bailian text provider ordered by the latest official quota."""
 
     def build_payload(
         self,
@@ -37,7 +38,7 @@ class QwenBalancedProvider(LLMProvider):
             "max_tokens": max_tokens,
             "stream": stream,
             "json_schema_requested": bool(json_schema),
-            "quota_source": "local_estimate",
+            "quota_source": "aliyun_bailian",
             "session_idle_minutes": QWEN_SESSION_IDLE_MINUTES,
             **self.config.extra.get("extra_body", {}),
         }
@@ -57,6 +58,8 @@ class QwenBalancedProvider(LLMProvider):
             api_key = self.api_key
             if not api_key:
                 raise ProviderError("DASHSCOPE_API_KEY is not configured")
+            if get_settings().qwen_quota_url and api_key != os.getenv("DASHSCOPE_API_KEY"):
+                raise ProviderError("Use the server's Beijing DashScope key with the shared quota feed")
             if is_qwen_free_quota_expired():
                 raise ProviderError(
                     "Qwen free quota expired under ALIYUN_BAILIAN_FREE_QUOTA_EXPIRES_AT"
@@ -71,7 +74,9 @@ class QwenBalancedProvider(LLMProvider):
                 raise ProviderError("No enabled Qwen model with verified, protected free quota")
 
             provider_messages = [{"role": item.role, "content": item.content} for item in messages]
-            for row in candidates:
+            for index, row in enumerate(candidates):
+                if index and row not in select_qwen_candidates():
+                    continue
                 candidate_model = row.model_name
                 try:
                     result = await _call_qwen_completion(
@@ -96,7 +101,7 @@ class QwenBalancedProvider(LLMProvider):
                         latency_ms=int((time.time() - started) * 1000),
                         raw={
                             "id": f"qwen_balanced_{uuid4().hex}",
-                            "routing": "balanced_local_quota",
+                            "routing": "balanced_official_quota",
                             "attempts": attempts,
                             "base_url": runtime_base_url,
                             "key_source": self.config.credentials.secret_ref,

@@ -1,12 +1,20 @@
+import asyncio
 import json
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from fastaction.providers import qwen_model_pool
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fastaction.interfaces import router
+from fastaction.providers import bailian_quota, qwen_model_pool
 from fastaction.providers.qwen_model_pool import (
     QWEN_FREE_QUOTA_MODEL_NAMES,
     is_qwen_free_quota_expired,
     parse_qwen_free_quota_expires_at,
+    record_qwen_failure,
     select_qwen_candidates,
 )
 
@@ -45,6 +53,7 @@ def test_pool_routes_only_with_unexpired_protected_account_quota(tmp_path, monke
         "get_settings",
         lambda: SimpleNamespace(
             qwen_free_quota_file=str(quota_file),
+            qwen_quota_url="",
             aliyun_bailian_free_quota_expires_at="",
         ),
     )
@@ -70,6 +79,89 @@ def test_pool_routes_only_with_unexpired_protected_account_quota(tmp_path, monke
     assert [row.model_name for row in select_qwen_candidates()] == ["qwen4-max"]
     quota_file.write_text("{", encoding="utf-8")
     assert select_qwen_candidates() == []
+
+
+@pytest.mark.asyncio
+async def test_official_quota_refresh_discovery_ranking_eviction_and_stale_data(monkeypatch):
+    settings = SimpleNamespace(
+        aliyun_bailian_free_quota_expires_at="",
+        qwen_quota_url="https://quota.example.test/text",
+        qwen_quota_max_age_seconds=900,
+    )
+    monkeypatch.setattr(qwen_model_pool, "get_settings", lambda: settings)
+    monkeypatch.setattr(bailian_quota, "get_settings", lambda: settings)
+    monkeypatch.setattr(qwen_model_pool, "_MODEL_USAGE", {})
+    monkeypatch.setattr(bailian_quota, "_snapshot", None)
+    now = datetime.now(UTC)
+    valid = {
+        "state": "available",
+        "total_tokens": 1000,
+        "remaining_tokens": 100,
+        "expires_at": (now + timedelta(days=1)).isoformat(),
+        "free_tier_only": True,
+    }
+    models = {
+        "qwen4-max": valid,
+        "new-text-model": {**valid, "remaining_tokens": 800},
+        "no-protection": {**valid, "remaining_tokens": 1000, "free_tier_only": False},
+        "spent": {**valid, "remaining_tokens": 0},
+        "expired": {**valid, "expires_at": (now - timedelta(seconds=1)).isoformat()},
+    }
+    snapshot = {
+        "source": "aliyun_bailian", "region": "cn-beijing",
+        "observed_at": now.isoformat(), "models": models,
+    }
+    status = 200
+
+    def send(request):
+        assert request.headers["Authorization"] == "Bearer fixture"
+        return httpx.Response(status, json={"data": snapshot})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
+        await bailian_quota.refresh_bailian_quota(client, settings.qwen_quota_url, "fixture")
+        pool = select_qwen_candidates()
+        assert [row.model_name for row in pool] == ["new-text-model", "qwen4-max"]
+        assert [row.model_name for row in select_qwen_candidates("qwen4-max")] == [
+            "qwen4-max", "new-text-model",
+        ]
+        record_qwen_failure(pool[0], ValueError("AllocationQuota.FreeTierOnly"))
+        assert [row.model_name for row in select_qwen_candidates()] == ["qwen4-max"]
+        snapshot["observed_at"] = (now + timedelta(seconds=1)).isoformat()
+        snapshot["models"] = {"new-text-model": {**valid, "expires_at": (now + timedelta(days=2)).isoformat()}}
+        await bailian_quota.refresh_bailian_quota(client, settings.qwen_quota_url, "fixture")
+        assert [row.model_name for row in select_qwen_candidates()] == ["new-text-model"]
+        status = 503
+        with pytest.raises(httpx.HTTPStatusError):
+            await bailian_quota.refresh_bailian_quota(client, settings.qwen_quota_url, "fixture")
+        assert [row.model_name for row in select_qwen_candidates()] == ["new-text-model"]
+        monkeypatch.setattr(bailian_quota, "_snapshot", {**snapshot, "observed_at": (now - timedelta(minutes=16)).isoformat()})
+        assert select_qwen_candidates() == []
+
+
+def test_included_router_starts_and_stops_quota_refresh(monkeypatch):
+    settings = SimpleNamespace(
+        qwen_quota_url="https://quota.example.test/text",
+        qwen_quota_token="fixture-token-at-least-thirty-two-characters",
+        qwen_quota_refresh_seconds=300,
+    )
+    events = []
+
+    async def poll(url, token, interval):
+        events.append((url, token, interval))
+        try:
+            await asyncio.Event().wait()
+        finally:
+            events.append("stopped")
+
+    monkeypatch.setattr(bailian_quota, "get_settings", lambda: settings)
+    monkeypatch.setattr(bailian_quota, "_poll_bailian_quota", poll)
+    app = FastAPI()
+    app.include_router(router)
+
+    with TestClient(app) as client:
+        assert client.get("/fastaction/health").status_code == 200
+        assert events == [(settings.qwen_quota_url, settings.qwen_quota_token, 300)]
+    assert events[-1] == "stopped"
 
 
 def test_free_quota_expiry_date_filter():

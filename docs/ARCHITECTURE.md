@@ -433,9 +433,11 @@ Provider integrations are plugins. The core registry supports OpenAI-compatible 
 
 Provider 是插件。核心注册表支持 OpenAI-compatible 协议，并提供 OpenAI、Anthropic、Qwen、Doubao、Mimo、DeepSeek 等接入适配。
 
-For `qwen-balanced-service`, point `FASTACTION_QWEN_FREE_QUOTA_FILE` to a private JSON snapshot from the Beijing Bailian account that owns the inference API key. The pool requires positive official quota, a future expiry, and Bailian's Free Quota Only switch enabled for each candidate.
+For automatic updates, configure `FASTACTION_QWEN_QUOTA_URL` with the HTTPS AH Hub quota feed at `/platform/api/v1/internal/bailian-text-quota` and provide its dedicated `FASTACTION_QWEN_QUOTA_TOKEN` through the server environment. Use the Beijing DashScope API key for the same Alibaba Cloud account as the Hub binding. The router starts an initial refresh and polls every 300 seconds by default. Set `FASTACTION_QWEN_QUOTA_REFRESH_SECONDS` or `FASTACTION_QWEN_QUOTA_MAX_AGE_SECONDS` to adjust the polling interval or the default 900-second data age limit.
 
-`qwen-balanced-service` 从 `FASTACTION_QWEN_FREE_QUOTA_FILE` 读取推理密钥所属北京百炼账号的私有额度快照。每个候选须有官方正余额、有效的到期时间，并已开启「免费额度用完即停」。例如：
+自动模式读取百炼文本生成目录、官方额度和「用完即停」状态。候选按官方剩余 Token 从多到少排序。已配置的首选模型仍优先，但也须满足入池条件。发现新模型时，只接纳额度有效且已开启「用完即停」的百炼文本模型。上游暂时失败时继续使用有效快照，超过数据时限后暂停均衡池。
+
+未配置自动更新地址的实例可继续使用 `FASTACTION_QWEN_FREE_QUOTA_FILE`，读取推理密钥所属北京百炼账号的私有额度快照。例如：
 
 ```json
 {
@@ -580,3 +582,11 @@ llm:
 7. Record planner decisions, selected API, parameters, provider, model version, and errors.
 8. Treat no-match, clarify, permission-denied, and provider failure as different user-visible states.
 ```
+
+## 2026-11-29 自动额度更新的当前状态
+
+上文新增的Hub额度订阅、bailian_quota后台刷新及模型池动态候选属于当前工作区未提交开发实现；已提交HEAD为147e04b。不能将这些说明读成主分支已合入、线上已启用或真实免费调用已验收。本轮仅核对源码并修订文档，未启动应用、读取私有额度、调用模型、修改凭据或部署。
+
+当前开发实现检查HTTPS、无URL用户凭据/查询/片段及专用令牌最小长度，客户端不跟随重定向。快照要求aliyun_bailian来源、cn-beijing区域、带时区的观测时间；拒绝时间倒退和超前超过30秒的记录。有效观测默认保留900秒，短暂失败可复用未过期快照；超时后停止均衡池，不能将未知额度当作可用额度。默认轮询300秒，关闭生命周期时取消并等待刷新任务。
+
+推理密钥仍须与额度所属账号一致；自动模式源码限制使用服务端北京DashScope密钥，但本轮没有跨服务实时核验Hub绑定账号与推理账号，配置一致性仍须正式接入时核对。动态文本模型仍需正余额、未来到期、用完即停和区域/启用条件。配置自动地址后不得静默回退过期本地快照，旧文件模式只用于未配置自动地址的实例；候选排序不授予额外模型或客户业务权限。

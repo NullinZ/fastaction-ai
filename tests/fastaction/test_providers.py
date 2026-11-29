@@ -40,7 +40,7 @@ def test_qwen_balanced_service_provider_builds_model_pool_payload():
 
     assert payload["service"] == "qwen_balanced_model_pool"
     assert payload["model"] == "auto"
-    assert payload["quota_source"] == "local_estimate"
+    assert payload["quota_source"] == "aliyun_bailian"
 
 
 def test_anthropic_provider_builds_messages_payload():
